@@ -4,6 +4,10 @@ node_modules/
 # Build outputs
 **/dist/
 **/build/
+# build-web.mjs staging/backup and build:analyze isolated output
+apps/web/dist-staging/
+apps/web/dist.backup/
+apps/web/dist-analyze/
 *.tsbuildinfo
 
 # Environment (never commit credentials)

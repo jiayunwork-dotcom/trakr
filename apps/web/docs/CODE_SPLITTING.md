@@ -76,13 +76,21 @@ import { prefetchOnHover } from '@/utils/routePrefetch'
 ### Running Bundle Analyzer
 
 ```bash
-npm run build:analyze
+npm run build:analyze -w @trakr/web
 ```
 
-This generates a visual treemap showing:
-- Bundle composition
-- Chunk sizes
-- Dependency weights
+This runs `tsc` then `vite build --mode analyze`. The analyzer emits a self-contained
+static treemap at `apps/web/dist-analyze/bundle-analysis.html` (open it in a browser)
+and Vite's reporter prints every chunk with its size/gzip/map size to the terminal.
+
+**Analysis builds are isolated from the release directory.** `build:analyze` always
+writes to `apps/web/dist-analyze` with Sentry upload disabled; it never creates or
+modifies `apps/web/dist` (the Vercel release output). Changing one lazy-loaded screen
+therefore changes the reported chunk hash/size (and the treemap) while leaving an
+existing `dist` untouched. The default `server` analyzer mode was replaced with
+`static` because its HTTP server kept the process (and CI/verification commands)
+alive forever in headless runs; the static report keeps the visual treemap and lets
+the command exit 0.
 
 ### Expected Bundle Sizes (Production)
 

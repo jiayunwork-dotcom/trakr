@@ -20,7 +20,9 @@ There is one live Supabase project; previews and e2e share infrastructure. Treat
 | `VITE_SUPABASE_ANON_KEY` | yes | Public anon key (RLS-protected) |
 | `VITE_BACKEND` | yes (`supabase`) | Selects real backend over mock |
 | `VITE_SENTRY_DSN` | optional | Enables Sentry error tracking |
-| `SENTRY_AUTH_TOKEN` | optional | Build-time sourcemap upload |
+| `SENTRY_AUTH_TOKEN` | optional | Build-time sourcemap upload; when unset the build ships **without** source maps and makes no upload request |
+| `SENTRY_ORG` / `SENTRY_PROJECT` | with token | Original Sentry upload settings (`trakr-web` project) |
+| `SENTRY_URL` | optional | Sentry base URL; set to a local/self-hosted receiver (e.g. `http://127.0.0.1:18099`) for local upload-substitute verification. The Sentry Vite plugin and sentry-cli both read it |
 
 ### GitHub Actions secrets
 | Secret | Used by |
@@ -50,6 +52,36 @@ merge to main ──► Vercel production deploy (trakr-web)
 
 - `apps/web/vercel.json` ships security headers (CSP restricted to self + `*.supabase.co`, `X-Frame-Options: DENY`, nosniff, referrer/permissions policies), immutable caching for `/assets/*`, and SPA fallback rewrites to `index.html`.
 - No build step runs migrations or touches Supabase — schema and functions deploy separately (below).
+
+### 3.1 Web build, source maps and atomic release (`npm run build:web`)
+
+The `@trakr/web` `build` script is `node scripts/build-web.mjs`; the policy it and
+`vite.config.ts` share lives in `apps/web/scripts/build-pipeline.mjs` (regression
+tests: `apps/web/scripts/build-pipeline.test.mjs`):
+
+- **No `SENTRY_AUTH_TOKEN` (the Vercel default for environments without the secret):**
+  `build.sourcemap = false`, the Sentry plugin is not instantiated, and the delivered
+  `apps/web/dist` contains no `*.map` files and no `//# sourceMappingURL` / inline-map
+  references in HTML/JS/CSS. No upload request is made. The full site is still
+  emitted — `index.html`, the entry script and its CSS, all lazy chunks, and every
+  `public/` icon/asset.
+- **With the original upload settings (`SENTRY_AUTH_TOKEN` + `SENTRY_ORG` +
+  `SENTRY_PROJECT`, optional `SENTRY_URL`):** maps are generated for the build, the
+  Sentry plugin uploads them (via sentry-cli; a local receiver is addressed through
+  `SENTRY_URL`), and `filesToDeleteAfterUpload` removes the `*.map` files from the
+  staged output. The plugin's `errorHandler` rethrows, so a rejected/failed upload
+  makes `vite build` (and therefore `npm run build:web`) exit non-zero.
+- **Atomic delivery / failure preservation:** Vite always builds into
+  `apps/web/dist-staging`. Only after the whole build — including the upload — exits
+  0 does the driver rename the previous `dist` to `dist.backup`, rename
+  `dist-staging` to `dist`, and remove the backup. On failure the staging directory
+  is deleted and the existing `dist` is never touched (same paths and bytes); with no
+  previous `dist`, no release directory is left behind. Rerunning the same command
+  after the receiver recovers delivers normally.
+- **Analysis is isolated:** `npm run build:analyze -w @trakr/web` builds in
+  `--mode analyze` into `apps/web/dist-analyze` (static treemap
+  `dist-analyze/bundle-analysis.html`), never into `dist`; the terminal chunk table
+  reflects the edited code even though `dist` bytes/paths stay fixed.
 
 ## 4. Database Migrations
 
